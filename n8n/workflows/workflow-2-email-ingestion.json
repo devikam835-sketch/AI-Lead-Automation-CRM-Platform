@@ -1,0 +1,160 @@
+﻿{
+  "name": "Workflow 2 - Email Ingestion (IMAP)",
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "options": {}
+      },
+      "id": "b2c3d4e5-0001-4000-8000-000000000001",
+      "name": "Email Trigger (IMAP)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 320],
+      "credentials": {
+        "imap": {
+          "id": "REPLACE_IMAP_CREDENTIAL_ID",
+          "name": "Gmail IMAP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Parse Gmail IMAP trigger output into normalized lead fields (Workflow 2).\n * Handles string \"Name <email@domain.com>\" and structured from.value[] shapes.\n */\nconst PERSONAL_DOMAINS = new Set([\n  'gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com',\n  'live.com', 'msn.com', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com',\n  'proton.me', 'mail.com', 'yandex.com', 'zoho.com',\n]);\n\nfunction parseFrom(raw) {\n  if (!raw) return { name: '', email: '' };\n  if (typeof raw === 'string') {\n    const m = raw.match(/^(?:\"?([^\"<]*)\"?\\s)?<?([^>\\s]+@[^>\\s]+)>?$/);\n    if (m) return { name: (m[1] || '').trim(), email: (m[2] || '').trim().toLowerCase() };\n    if (raw.includes('@')) return { name: '', email: raw.trim().toLowerCase() };\n    return { name: raw.trim(), email: '' };\n  }\n  const nested = raw.value?.[0] || raw;\n  return {\n    name: String(nested.name || raw.name || '').trim(),\n    email: String(nested.address || nested.email || raw.address || '').trim().toLowerCase(),\n  };\n}\n\nfunction deriveName(name, email) {\n  if (name && !['unknown', 'contact', 'n/a'].includes(name.toLowerCase())) return name;\n  if (!email || !email.includes('@')) return 'Unknown';\n  const local = email.split('@')[0].split('+')[0];\n  return local.replace(/[._-]/g, ' ').replace(/\\b\\w/g, (c) => c.toUpperCase());\n}\n\nfunction inferCompany(email, explicit) {\n  const cleaned = String(explicit || '').trim();\n  if (cleaned && !['unknown', 'n/a', 'none'].includes(cleaned.toLowerCase())) return cleaned;\n  if (!email || !email.includes('@')) return 'Unknown';\n  const domain = email.split('@')[1].toLowerCase();\n  if (PERSONAL_DOMAINS.has(domain)) return 'Unknown';\n  const parts = domain.split('.');\n  let org = parts.length >= 2 ? parts[parts.length - 2] : parts[0];\n  if (['mail', 'email', 'smtp', 'inbox', 'corp', 'group'].includes(org)) org = parts[0];\n  org = org.replace(/[-_]/g, ' ').trim();\n  if (!org || ['com', 'org', 'net', 'io', 'ai'].includes(org)) return 'Unknown';\n  return org.replace(/\\b\\w/g, (c) => c.toUpperCase());\n}\n\nfunction stripHtml(html) {\n  return String(html || '')\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const from = parseFrom(j.from || j.headers?.from || j.envelope?.from);\n  const email = (j.email || from.email || '').toLowerCase();\n  const leadName = deriveName(j.lead_name || from.name, email);\n  const plain = j.textPlain || j.text || stripHtml(j.textHtml) || '';\n  const body = j.body || j.textHtml || plain || '';\n  const subject = j.subject || j.headers?.subject || '';\n  const snippet = String(j.snippet || plain || body).slice(0, 500);\n  const threadId = j.thread_id || j.threadId || j.headers?.['message-id'] || j.metadata?.threadId || '';\n  const messageId = j.message_id || j.messageId || j.headers?.['message-id'] || j.metadata?.messageId || j.uid || '';\n\n  return {\n    json: {\n      lead_name: leadName,\n      email,\n      company: inferCompany(email, j.company),\n      subject,\n      snippet,\n      body: String(body).slice(0, 8000),\n      thread_id: String(threadId),\n      message_id: String(messageId),\n      is_customer_reply: Boolean(j.inReplyTo || j.headers?.['in-reply-to'] || j.references),\n      status: j.status || 'New Lead',\n      follow_up_sent: j.follow_up_sent ?? false,\n      workflow: 'Workflow 2',\n    },\n  };\n});\n"
+      },
+      "id": "b2c3d4e5-0002-4000-8000-000000000002",
+      "name": "Parse Email Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Production AI classifier + pipeline stage detection (Workflow 2).\n */\nconst PERSONAL_DOMAINS = new Set([\n  'gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com',\n  'live.com', 'msn.com', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com',\n]);\n\nconst PIPELINE_MAP = {\n  initial_outreach: 'Initial Outreach',\n  customer_reply: 'Customer Reply',\n  meeting_request: 'Meeting Request',\n  meeting_booked: 'Meeting Booked',\n  pricing_request: 'Pricing Request',\n  proposal_discussion: 'Proposal Discussion',\n  negotiation: 'Negotiation',\n  closed_won: 'Closed Won',\n  closed_lost: 'Closed Lost',\n};\n\nconst RULES = [\n  { type: 'closed_lost', keywords: ['not interested', 'no budget', 'pass for now', 'unsubscribe', 'opt-out'] },\n  { type: 'closed_won', keywords: ['signed', 'deal closed', 'purchase order', 'contract signed'] },\n  { type: 'negotiation', keywords: ['negotiate', 'discount', 'final terms', 'counter offer'] },\n  { type: 'proposal_discussion', keywords: ['proposal', 'scope of work', 'statement of work', 'sow'] },\n  { type: 'meeting_booked', keywords: ['booked a slot', 'scheduled a call', 'meeting booked', 'calendar invite'] },\n  { type: 'meeting_request', keywords: ['schedule a call', 'book a meeting', 'available for a demo', 'set up a meeting'] },\n  { type: 'pricing_request', keywords: ['pricing', 'price', 'cost', 'quote', 'seats', 'licensing', 'tier', 'budget'] },\n];\n\nfunction inferCompany(email, explicit) {\n  const cleaned = String(explicit || '').trim();\n  if (cleaned && !['unknown', 'n/a', 'none'].includes(cleaned.toLowerCase())) return cleaned;\n  if (!email || !email.includes('@')) return 'Unknown';\n  const domain = email.split('@')[1].toLowerCase();\n  if (PERSONAL_DOMAINS.has(domain)) return 'Unknown';\n  const parts = domain.split('.');\n  let org = parts.length >= 2 ? parts[parts.length - 2] : parts[0];\n  org = org.replace(/[-_]/g, ' ').trim();\n  if (!org || ['com', 'org', 'net', 'io'].includes(org)) return 'Unknown';\n  return org.replace(/\\b\\w/g, (c) => c.toUpperCase());\n}\n\nfunction detectEmailType(text, isReply) {\n  if (isReply) {\n    for (const rule of RULES) {\n      if (rule.keywords.some((kw) => text.includes(kw))) return rule.type;\n    }\n    return 'customer_reply';\n  }\n  for (const rule of RULES) {\n    if (rule.keywords.some((kw) => text.includes(kw))) return rule.type;\n  }\n  return 'initial_outreach';\n}\n\nfunction classify(text, name, company, subject, isReply) {\n  const haystack = `${subject || ''} ${text || ''}`.toLowerCase();\n  const emailType = detectEmailType(haystack, isReply);\n  const pipelineStage = PIPELINE_MAP[emailType] || 'Initial Outreach';\n  let score = emailType === 'meeting_booked' ? 96 : emailType === 'pricing_request' ? 82 : emailType === 'initial_outreach' ? 88 : 68;\n  if (haystack.includes('enterprise') || haystack.includes('this quarter')) score = Math.min(score + 4, 98);\n  const confidence = Math.min(72 + (haystack.length > 40 ? 12 : 4), 97);\n  const interest = score >= 80 ? 'High' : score >= 50 ? 'Medium' : 'Low';\n  const summary = `${name || 'Contact'}${company && company !== 'Unknown' ? ` from ${company}` : ''}: ${(text || subject || '').slice(0, 120)}`;\n  const aiResearch = `Intent: ${pipelineStage} | Score: ${score}/100 | Confidence: ${confidence}% | Type: ${emailType.replace(/_/g, ' ')}`;\n  return {\n    lead_score: score,\n    intent: pipelineStage,\n    confidence,\n    interest_level: interest,\n    summary,\n    ai_research: aiResearch,\n    pipeline_stage: pipelineStage,\n    email_type: emailType,\n    meeting_status: pipelineStage === 'Meeting Booked' ? 'Confirmed' : pipelineStage === 'Meeting Request' ? 'Suggested' : 'None',\n    sentiment: score >= 80 ? 'Positive / Highly Interested' : 'Neutral / Curious',\n    suggestedAction: `Advance to ${pipelineStage}`,\n    keywords: (haystack.match(/[a-z]{4,}/g) || []).slice(0, 5),\n  };\n}\n\nreturn $input.all().map((item) => {\n  const json = item.json;\n  const email = String(json.email || '').toLowerCase();\n  const name = json.lead_name || json.name || 'Unknown';\n  const subject = json.subject || '';\n  const body = json.body || json.textHtml || json.textPlain || json.text || '';\n  const snippet = String(json.snippet || body).slice(0, 500);\n  const company = inferCompany(email, json.company);\n  const isReply = Boolean(json.is_customer_reply || json.isCustomerReply);\n  const ai = classify(`${snippet} ${body}`, name, company, subject, isReply);\n\n  return {\n    json: {\n      lead_name: name,\n      email,\n      company,\n      subject,\n      snippet,\n      body: String(body).slice(0, 8000),\n      customer_reply: String(body || snippet).slice(0, 8000),\n      outbound_email: '',\n      thread_id: json.thread_id || json.threadId || '',\n      message_id: json.message_id || json.messageId || '',\n      status: json.status || 'New Lead',\n      follow_up_sent: json.follow_up_sent ?? false,\n      workflow: json.workflow || 'Workflow 2',\n      date: new Date().toISOString().slice(0, 10),\n      ...ai,\n    },\n  };\n});\n"
+      },
+      "id": "b2c3d4e5-0003-4000-8000-000000000003",
+      "name": "AI Classifier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 320]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $json.date || $now.format('yyyy-MM-dd') }}",
+            "Lead Name": "={{ $json.lead_name }}",
+            "Email": "={{ $json.email }}",
+            "Company": "={{ $json.company }}",
+            "Subject": "={{ $json.subject }}",
+            "AI Research": "={{ $json.ai_research }}",
+            "Outbound Email": "={{ $json.outbound_email || '' }}",
+            "Customer Reply": "={{ $json.customer_reply || $json.body }}",
+            "Intent": "={{ $json.intent }}",
+            "AI Score": "={{ $json.lead_score }}",
+            "Confidence": "={{ $json.confidence }}",
+            "Lead Status": "={{ $json.status }}",
+            "Meeting Status": "={{ $json.meeting_status || 'None' }}",
+            "Pipeline Stage": "={{ $json.pipeline_stage }}",
+            "Thread ID": "={{ $json.thread_id }}",
+            "Message ID": "={{ $json.message_id }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "b2c3d4e5-0004-4000-8000-000000000004",
+      "name": "Append Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [980, 320],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "Workflow 1 - Follow-up & Django Sync",
+          "mode": "name"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_name": "={{ $json.lead_name }}",
+            "email": "={{ $json.email }}",
+            "company": "={{ $json.company }}",
+            "subject": "={{ $json.subject }}",
+            "snippet": "={{ $json.snippet }}",
+            "body": "={{ $json.body }}",
+            "customer_reply": "={{ $json.customer_reply || $json.body }}",
+            "outbound_email": "={{ $json.outbound_email || '' }}",
+            "thread_id": "={{ $json.thread_id }}",
+            "message_id": "={{ $json.message_id }}",
+            "lead_score": "={{ $json.lead_score }}",
+            "intent": "={{ $json.intent }}",
+            "confidence": "={{ $json.confidence }}",
+            "ai_research": "={{ $json.ai_research }}",
+            "pipeline_stage": "={{ $json.pipeline_stage }}",
+            "meeting_status": "={{ $json.meeting_status }}",
+            "status": "={{ $json.status }}",
+            "follow_up_sent": "={{ $json.follow_up_sent }}",
+            "workflow": "={{ $json.workflow }}",
+            "interest_level": "={{ $json.interest_level }}"
+          }
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "b2c3d4e5-0005-4000-8000-000000000005",
+      "name": "Run Workflow 1 Automatically",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1220, 320]
+    }
+  ],
+  "connections": {
+    "Email Trigger (IMAP)": {
+      "main": [[{ "node": "Parse Email Fields", "type": "main", "index": 0 }]]
+    },
+    "Parse Email Fields": {
+      "main": [[{ "node": "AI Classifier", "type": "main", "index": 0 }]]
+    },
+    "AI Classifier": {
+      "main": [[{ "node": "Append Google Sheet", "type": "main", "index": 0 }]]
+    },
+    "Append Google Sheet": {
+      "main": [[{ "node": "Run Workflow 1 Automatically", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    { "name": "AI Lead Automation" },
+    { "name": "Workflow 2" }
+  ]
+}
+
+

@@ -1,0 +1,237 @@
+﻿{
+  "name": "Workflow 1 - Follow-up & Django Sync",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Workflow 1 payload normalizer â€” preserves outbound vs customer reply separation.\n */\nconst PERSONAL_DOMAINS = new Set([\n  'gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com',\n  'live.com', 'msn.com', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com',\n]);\n\nfunction inferCompany(email, explicit) {\n  const cleaned = String(explicit || '').trim();\n  if (cleaned && !['unknown', 'n/a', 'none'].includes(cleaned.toLowerCase())) return cleaned;\n  if (!email || !email.includes('@')) return 'Unknown';\n  const domain = email.split('@')[1].toLowerCase();\n  if (PERSONAL_DOMAINS.has(domain)) return 'Unknown';\n  const parts = domain.split('.');\n  let org = parts.length >= 2 ? parts[parts.length - 2] : parts[0];\n  org = org.replace(/[-_]/g, ' ').trim();\n  if (!org || ['com', 'org', 'net', 'io'].includes(org)) return 'Unknown';\n  return org.replace(/\\b\\w/g, (c) => c.toUpperCase());\n}\n\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const email = String(j.email || j.sender_email || '').toLowerCase();\n  const leadName = j.lead_name || j.name || '';\n  const customerReply = j.customer_reply || j.customerReply || j.body || j.snippet || '';\n  const outboundEmail = j.outbound_email || j.outboundEmail || j.generated_email || '';\n\n  return {\n    json: {\n      lead_name: leadName,\n      email,\n      company: inferCompany(email, j.company),\n      subject: j.subject || '',\n      snippet: String(j.snippet || customerReply).slice(0, 500),\n      body: String(customerReply).slice(0, 8000),\n      customer_reply: String(customerReply).slice(0, 8000),\n      outbound_email: String(outboundEmail).slice(0, 8000),\n      thread_id: j.thread_id || j.threadId || '',\n      message_id: j.message_id || j.messageId || '',\n      lead_score: j.lead_score ?? j.leadScore ?? 0,\n      intent: j.intent || '',\n      confidence: j.confidence ?? 0,\n      ai_research: j.ai_research || j.aiResearch || j.summary || '',\n      pipeline_stage: j.pipeline_stage || j.pipelineStage || 'Initial Outreach',\n      meeting_status: j.meeting_status || j.meetingStatus || 'None',\n      status: j.status || 'Follow-up',\n      follow_up_sent: j.follow_up_sent ?? j.followUpSent ?? true,\n      workflow: j.workflow || 'Workflow 1',\n      interest_level: j.interest_level || j.interestLevel || 'Medium',\n      date: new Date().toISOString().slice(0, 10),\n    },\n  };\n});\n"
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Normalize Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-followup",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "Meeting Booked",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Should Send Follow-up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 320]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ 'Re: ' + ($json.subject || 'Your inquiry') }}",
+        "message": "={{ 'Hi ' + ($json.lead_name || 'there') + ',\\n\\nThanks for reaching out. We reviewed your message and would love to help with next steps.\\n\\nBest regards,\\nAI Lead Automation Team' }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Send Follow-up Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [980, 220],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fu1",
+              "name": "follow_up_sent",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "fu2",
+              "name": "status",
+              "value": "Follow-up",
+              "type": "string"
+            },
+            {
+              "id": "fu3",
+              "name": "workflow",
+              "value": "Workflow 1",
+              "type": "string"
+            },
+            {
+              "id": "fu4",
+              "name": "outbound_email",
+              "value": "={{ 'Hi ' + ($('Normalize Payload').item.json.lead_name || 'there') + ',\\n\\nThanks for reaching out. We reviewed your message and would love to help with next steps.\\n\\nBest regards,\\nAI Lead Automation Team' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Mark Follow-up Sent",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1220, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DJANGO_WEBHOOK_URL || 'https://favorites-treaty-towns-decision.trycloudflare.com/api/webhooks/n8n/' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  lead_name: $json.lead_name,\n  email: $json.email,\n  company: $json.company,\n  subject: $json.subject,\n  snippet: $json.snippet,\n  body: $json.customer_reply || $json.body,\n  customer_reply: $json.customer_reply || $json.body,\n  outbound_email: $json.outbound_email || '',\n  thread_id: $json.thread_id,\n  message_id: $json.message_id,\n  lead_score: $json.lead_score,\n  intent: $json.intent,\n  confidence: $json.confidence,\n  ai_research: $json.ai_research,\n  pipeline_stage: $json.pipeline_stage,\n  meeting_status: $json.meeting_status,\n  status: $json.status,\n  follow_up_sent: $json.follow_up_sent,\n  workflow: $json.workflow || 'Workflow 1',\n  interest_level: $json.interest_level\n} }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "POST Django Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1460, 320]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $('Normalize Payload').item.json.date || $now.format('yyyy-MM-dd') }}",
+            "Lead Name": "={{ $('Normalize Payload').item.json.lead_name }}",
+            "Email": "={{ $('Normalize Payload').item.json.email }}",
+            "Company": "={{ $('Normalize Payload').item.json.company }}",
+            "Subject": "={{ $('Normalize Payload').item.json.subject }}",
+            "AI Research": "={{ $('Normalize Payload').item.json.ai_research }}",
+            "Outbound Email": "={{ $('Mark Follow-up Sent').item.json.outbound_email || $('Normalize Payload').item.json.outbound_email || '' }}",
+            "Customer Reply": "={{ $('Normalize Payload').item.json.customer_reply || $('Normalize Payload').item.json.body }}",
+            "Intent": "={{ $('Normalize Payload').item.json.intent }}",
+            "AI Score": "={{ $('Normalize Payload').item.json.lead_score }}",
+            "Confidence": "={{ $('Normalize Payload').item.json.confidence }}",
+            "Lead Status": "={{ $('Mark Follow-up Sent').item.json.status || $('Normalize Payload').item.json.status }}",
+            "Meeting Status": "={{ $('Normalize Payload').item.json.meeting_status || 'None' }}",
+            "Pipeline Stage": "={{ $('Normalize Payload').item.json.pipeline_stage }}",
+            "Thread ID": "={{ $('Normalize Payload').item.json.thread_id }}",
+            "Message ID": "={{ $('Normalize Payload').item.json.message_id }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Update Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1700, 320],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "skip1",
+              "name": "status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "skip2",
+              "name": "follow_up_sent",
+              "value": "={{ $json.follow_up_sent || false }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Skip Follow-up Path",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [980, 440]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [[{ "node": "Normalize Payload", "type": "main", "index": 0 }]]
+    },
+    "Normalize Payload": {
+      "main": [[{ "node": "Should Send Follow-up?", "type": "main", "index": 0 }]]
+    },
+    "Should Send Follow-up?": {
+      "main": [
+        [{ "node": "Send Follow-up Email", "type": "main", "index": 0 }],
+        [{ "node": "Skip Follow-up Path", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Follow-up Email": {
+      "main": [[{ "node": "Mark Follow-up Sent", "type": "main", "index": 0 }]]
+    },
+    "Mark Follow-up Sent": {
+      "main": [[{ "node": "POST Django Webhook", "type": "main", "index": 0 }]]
+    },
+    "Skip Follow-up Path": {
+      "main": [[{ "node": "POST Django Webhook", "type": "main", "index": 0 }]]
+    },
+    "POST Django Webhook": {
+      "main": [[{ "node": "Update Google Sheet", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    { "name": "AI Lead Automation" },
+    { "name": "Workflow 1" }
+  ]
+}
+

@@ -1,0 +1,520 @@
+import React, { useState } from 'react';
+import { useApp } from '../../context/AppContext';
+import { motion, AnimatePresence } from 'framer-motion';
+import { 
+  Search, 
+  Download, 
+  Filter, 
+  Trash2, 
+  Edit3, 
+  MoreVertical, 
+  User, 
+  Building2, 
+  Mail, 
+  Phone, 
+  Calendar, 
+  MessageSquare,
+  Sparkles,
+  X,
+  Plus,
+  BookOpen,
+  ArrowRight
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import ApiState from '../../components/ApiState';
+import ConversationPanel from '../../components/ConversationPanel';
+
+const Leads = () => {
+  const { leads, updateLeadStatus, updateLeadNotes, addLead, apiLoading, apiError, refreshFromApi } = useApp();
+  const [selectedLeadId, setSelectedLeadId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [interestFilter, setInterestFilter] = useState('all');
+  
+  // Custom new lead modal state
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [newLeadForm, setNewLeadForm] = useState({
+    name: '', company: '', email: '', phone: '', leadScore: 75, interestLevel: 'Medium', status: 'New Lead'
+  });
+
+  const selectedLead = leads.find(l => l.id === selectedLeadId);
+  const [notesText, setNotesText] = useState('');
+
+  // Sync notes text state when selected lead changes
+  React.useEffect(() => {
+    if (selectedLead) {
+      setNotesText(selectedLead.notes || '');
+    }
+  }, [selectedLeadId]);
+
+  // Filtered Leads list
+  const filteredLeads = leads.filter(lead => {
+    const matchSearch = lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        lead.company.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        lead.email.toLowerCase().includes(searchQuery.toLowerCase());
+    
+    const matchStatus = statusFilter === 'all' || lead.status === statusFilter;
+    const matchInterest = interestFilter === 'all' || lead.interestLevel === interestFilter;
+
+    return matchSearch && matchStatus && matchInterest;
+  });
+
+  const exportCSV = () => {
+    // Construct CSV file string
+    const headers = ["Lead Name", "Company", "Email", "Phone", "Lead Score", "Interest Level", "Status", "Created Date"];
+    const rows = filteredLeads.map(l => [
+      `"${l.name}"`, 
+      `"${l.company}"`, 
+      `"${l.email}"`, 
+      `"${l.phone}"`, 
+      l.leadScore, 
+      `"${l.interestLevel}"`, 
+      `"${l.status}"`, 
+      `"${l.createdDate}"`
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8," 
+      + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
+    
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `qualified_leads_report_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    
+    toast.success("CSV export dispatched! Downloading report file.");
+  };
+
+  const handleSaveNotes = () => {
+    updateLeadNotes(selectedLeadId, notesText);
+    toast.success("Lead notes updated successfully.");
+  };
+
+  const handleCreateLead = (e) => {
+    e.preventDefault();
+    if (!newLeadForm.name || !newLeadForm.company || !newLeadForm.email) {
+      toast.error("Please fill in Name, Company, and Email fields.");
+      return;
+    }
+    
+    const created = {
+      id: `ld-gen-${Date.now()}`,
+      ...newLeadForm,
+      leadScore: Number(newLeadForm.leadScore),
+      createdDate: new Date().toISOString().split('T')[0],
+      updatedDate: new Date().toISOString().split('T')[0],
+      notes: "Manually registered in CRM directory.",
+      activities: [
+        { id: `act-${Date.now()}`, type: "status_change", content: "Lead manually registered in CRM", date: "Just now" }
+      ]
+    };
+    
+    addLead(created);
+    setIsAddModalOpen(false);
+    setNewLeadForm({ name: '', company: '', email: '', phone: '', leadScore: 75, interestLevel: 'Medium', status: 'New Lead' });
+    toast.success("Lead manually onboarded successfully!");
+  };
+
+  const getInterestBadge = (level) => {
+    switch (level) {
+      case 'High': return 'bg-success/15 text-success border-success/20';
+      case 'Medium': return 'bg-accent/15 text-accent border-accent/20';
+      case 'Low':
+      default:
+        return 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-transparent';
+    }
+  };
+
+  return (
+    <ApiState loading={apiLoading} error={apiError} onRetry={refreshFromApi}>
+    <div className="space-y-6">
+      {/* CRM Actions Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Leads Directory (CRM)</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Manage qualified prospects generated by your background n8n automation loops.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={exportCSV}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 transition-all"
+          >
+            <Download size={14} />
+            <span>Export CSV</span>
+          </button>
+          <button 
+            onClick={() => setIsAddModalOpen(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-primary hover:bg-primary-light text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+          >
+            <Plus size={14} />
+            <span>Add Lead</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar Card */}
+      <div className="glassmorphism-card rounded-2xl p-4 border border-slate-200 dark:border-slate-800/80 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="relative w-full md:max-w-md">
+          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input 
+            type="text" 
+            placeholder="Search lead names, companies, emails..." 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl text-xs placeholder-slate-400 focus:outline-none"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          {/* Status filter */}
+          <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <Filter size={12} />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="bg-transparent border border-slate-200 dark:border-slate-800 rounded-lg py-1 px-1.5 focus:outline-none font-semibold"
+            >
+              <option value="all">All Statuses</option>
+              <option value="New Lead">New Lead</option>
+              <option value="Interested">Interested</option>
+              <option value="Invitation Sent">Invitation Sent</option>
+              <option value="Waiting">Waiting</option>
+              <option value="Follow-up">Follow-up</option>
+              <option value="Meeting Scheduled">Meeting Scheduled</option>
+              <option value="Closed">Closed</option>
+            </select>
+          </div>
+
+          {/* Interest Level filter */}
+          <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <Filter size={12} />
+            <select
+              value={interestFilter}
+              onChange={(e) => setInterestFilter(e.target.value)}
+              className="bg-transparent border border-slate-200 dark:border-slate-800 rounded-lg py-1 px-1.5 focus:outline-none font-semibold"
+            >
+              <option value="all">All Interest</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* CRM Database Grid Table */}
+      <div className="glassmorphism-card rounded-3xl border border-slate-200 dark:border-slate-800/80 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-50 dark:bg-slate-950/40 text-slate-500 font-semibold border-b border-slate-100 dark:border-slate-800">
+              <tr>
+                <th className="p-4">Lead Name</th>
+                <th className="p-4">Company</th>
+                <th className="p-4">AI Score</th>
+                <th className="p-4">Interest Level</th>
+                <th className="p-4">Pipeline Stage</th>
+                <th className="p-4">Onboard Date</th>
+                <th className="p-4 text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {filteredLeads.map((lead) => (
+                <tr 
+                  key={lead.id}
+                  onClick={() => setSelectedLeadId(lead.id)}
+                  className="hover:bg-slate-100/50 dark:hover:bg-slate-800/10 cursor-pointer transition-colors"
+                >
+                  <td className="p-4 font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-[10px] font-black">
+                      {lead.name.charAt(0)}
+                    </div>
+                    <span>{lead.name}</span>
+                  </td>
+                  <td className="p-4 font-semibold text-slate-600 dark:text-slate-300">{lead.company}</td>
+                  <td className="p-4 font-black">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles size={12} className="text-accent" />
+                      <span>{lead.leadScore}</span>
+                    </div>
+                  </td>
+                  <td className="p-4">
+                    <span className={`px-2 py-0.5 border text-[9px] uppercase font-extrabold rounded-md ${getInterestBadge(lead.interestLevel)}`}>
+                      {lead.interestLevel}
+                    </span>
+                  </td>
+                  <td className="p-4">
+                    <span className="px-2 py-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold rounded-lg text-slate-500">
+                      {lead.status}
+                    </span>
+                  </td>
+                  <td className="p-4 text-slate-400 font-medium">{lead.createdDate}</td>
+                  <td className="p-4 text-center" onClick={(e) => e.stopPropagation()}>
+                    <button 
+                      onClick={() => setSelectedLeadId(lead.id)}
+                      className="p-1 text-slate-400 hover:text-primary dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-850"
+                    >
+                      <MoreVertical size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filteredLeads.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-16 text-slate-400 text-center">
+              <BookOpen size={40} className="mb-2" />
+              <h4 className="text-sm font-bold text-slate-800 dark:text-white">No CRM Leads</h4>
+              <p className="text-xs text-slate-500">Add a lead or trigger the simulation to process inbound mail hooks.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* CRM LEAD DETAIL SLIDE PANEL */}
+      <AnimatePresence>
+        {selectedLeadId && selectedLead && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.4 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedLeadId(null)}
+              className="fixed inset-0 bg-black z-40"
+            />
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+              className="fixed right-0 top-0 bottom-0 w-full max-w-lg bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col justify-between overflow-hidden"
+            >
+              {/* Header profile */}
+              <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-3 text-left">
+                  <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center font-black">
+                    {selectedLead.name.charAt(0)}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{selectedLead.name}</h3>
+                    <p className="text-[10px] text-slate-400">{selectedLead.company}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedLeadId(null)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* CRM Lead details and Activity Feed logs */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                
+                {/* Contact info grid */}
+                <div className="grid grid-cols-2 gap-4 text-left text-xs bg-slate-50 dark:bg-slate-950/40 p-4 border border-slate-200 dark:border-slate-850 rounded-2xl">
+                  <div className="space-y-1">
+                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1"><Mail size={10} /> Email Address</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200 break-all">{selectedLead.email}</span>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1"><Phone size={10} /> Phone Number</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{selectedLead.phone || 'N/A'}</span>
+                  </div>
+                  <div className="space-y-1 pt-2">
+                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1"><Sparkles size={10} /> AI Score / Interest</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{selectedLead.leadScore}/100 ({selectedLead.interestLevel})</span>
+                  </div>
+                  <div className="space-y-1 pt-2">
+                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1"><Calendar size={10} /> Created On</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{selectedLead.createdDate}</span>
+                  </div>
+                </div>
+
+                {/* Pipeline + conversation */}
+                <div className="space-y-2 text-left">
+                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Pipeline Stage</label>
+                  <select
+                    value={selectedLead.pipelineStage || selectedLead.status}
+                    onChange={(e) => updateLeadStatus(selectedLead.id, e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl py-2 px-3 text-xs font-semibold focus:outline-none"
+                  >
+                    <option value="Initial Outreach">Initial Outreach</option>
+                    <option value="Customer Reply">Customer Reply</option>
+                    <option value="Meeting Request">Meeting Request</option>
+                    <option value="Meeting Booked">Meeting Booked</option>
+                    <option value="Pricing Request">Pricing Request</option>
+                    <option value="Proposal Discussion">Proposal Discussion</option>
+                    <option value="Negotiation">Negotiation</option>
+                    <option value="Closed Won">Closed Won</option>
+                    <option value="Closed Lost">Closed Lost</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-left text-xs bg-slate-50 dark:bg-slate-950/40 p-4 border border-slate-200 dark:border-slate-850 rounded-2xl">
+                  <div><span className="text-[9px] font-bold text-slate-400 uppercase block">Intent</span><span className="font-semibold">{selectedLead.intent || '—'}</span></div>
+                  <div><span className="text-[9px] font-bold text-slate-400 uppercase block">Confidence</span><span className="font-semibold">{selectedLead.confidence || 0}%</span></div>
+                  <div><span className="text-[9px] font-bold text-slate-400 uppercase block">Meeting Status</span><span className="font-semibold">{selectedLead.meetingStatus || 'None'}</span></div>
+                  <div><span className="text-[9px] font-bold text-slate-400 uppercase block">Thread ID</span><span className="font-semibold break-all">{selectedLead.threadId || '—'}</span></div>
+                </div>
+
+                <ConversationPanel lead={selectedLead} />
+
+                {/* Notes Input block */}
+                <div className="space-y-2 text-left">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">CRM Notes / Briefs</label>
+                    <button 
+                      onClick={handleSaveNotes}
+                      className="text-[10px] text-primary dark:text-accent font-semibold hover:underline"
+                    >
+                      Save Notes
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    placeholder="Enter custom lead details, conversation outcomes, or pipeline updates..."
+                    value={notesText}
+                    onChange={(e) => setNotesText(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs placeholder-slate-500 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary resize-none"
+                  />
+                </div>
+
+                {/* Activity Feed timeline */}
+                <div className="space-y-3 text-left">
+                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Lead Activity Feed logs</label>
+                  <div className="border border-slate-100 dark:border-slate-800/80 rounded-2xl p-4 space-y-4 max-h-48 overflow-y-auto">
+                    {selectedLead.activities.map((act) => (
+                      <div key={act.id} className="flex gap-3 text-xs">
+                        <div className="flex-shrink-0 w-2.5 h-2.5 rounded-full bg-primary mt-1 border-2 border-white dark:border-slate-900" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-slate-700 dark:text-slate-300 font-semibold">{act.content}</p>
+                          <span className="text-[9px] text-slate-400 block mt-0.5">{act.date}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* MANUAL ONBOARD MODAL POPUP */}
+      <AnimatePresence>
+        {isAddModalOpen && (
+          <div className="fixed inset-0 flex items-center justify-center p-6 z-50">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.4 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsAddModalOpen(false)}
+              className="fixed inset-0 bg-black"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-md rounded-3xl p-6 relative z-50 text-left space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <h3 className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-1">
+                  <User size={16} /> Onboard New CRM Lead
+                </h3>
+                <button onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X size={16} />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateLead} className="space-y-4 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-slate-400 tracking-wider">Full Name</label>
+                    <input 
+                      type="text" 
+                      placeholder="Jane Doe" 
+                      value={newLeadForm.name}
+                      onChange={(e) => setNewLeadForm(prev => ({ ...prev, name: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-slate-400 tracking-wider">Company</label>
+                    <input 
+                      type="text" 
+                      placeholder="Google Inc" 
+                      value={newLeadForm.company}
+                      onChange={(e) => setNewLeadForm(prev => ({ ...prev, company: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-slate-400 tracking-wider">Email Address</label>
+                    <input 
+                      type="email" 
+                      placeholder="jane@google.com" 
+                      value={newLeadForm.email}
+                      onChange={(e) => setNewLeadForm(prev => ({ ...prev, email: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-slate-400 tracking-wider">Phone</label>
+                    <input 
+                      type="text" 
+                      placeholder="+1 (555) 000-1111" 
+                      value={newLeadForm.phone}
+                      onChange={(e) => setNewLeadForm(prev => ({ ...prev, phone: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-slate-400 tracking-wider">Lead Score</label>
+                    <input 
+                      type="number" 
+                      min="0" max="100"
+                      value={newLeadForm.leadScore}
+                      onChange={(e) => setNewLeadForm(prev => ({ ...prev, leadScore: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-slate-400 tracking-wider">Interest Level</label>
+                    <select
+                      value={newLeadForm.interestLevel}
+                      onChange={(e) => setNewLeadForm(prev => ({ ...prev, interestLevel: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 focus:outline-none"
+                    >
+                      <option value="High">High</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Low">Low</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button 
+                  type="submit" 
+                  className="w-full py-2.5 bg-primary text-white text-xs font-bold rounded-xl shadow-md shadow-primary/10 transition-colors"
+                >
+                  Onboard CRM Record
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+    </ApiState>
+  );
+};
+
+export default Leads;

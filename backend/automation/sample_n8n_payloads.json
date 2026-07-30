@@ -1,0 +1,95 @@
+{
+  "step_update": {
+    "event": "step_update",
+    "workflow_id": "wf-your-workflow-id",
+    "step_id": "step-2",
+    "status": "completed",
+    "desc": "AI analysis finished"
+  },
+  "ai_analysis": {
+    "event": "ai_analysis",
+    "workflow_id": "wf-your-workflow-id",
+    "email_id": "em-1",
+    "lead_id": "ld-1",
+    "ai_analysis": {
+      "summary": "Client wants enterprise pricing for 45 seats",
+      "intent": "Positive Inquiry",
+      "leadScore": 91,
+      "confidence": 94,
+      "sentiment": "Positive / Highly Interested",
+      "keywords": ["enterprise", "pricing", "45 seats"],
+      "suggestedAction": "Send meeting invitation"
+    }
+  },
+  "meeting_status": {
+    "event": "meeting_status",
+    "workflow_id": "wf-your-workflow-id",
+    "lead_id": "ld-1",
+    "meeting_status": "Confirmed",
+    "meeting": {
+      "id": "mt-new-001",
+      "title": "Demo Call - Sarah Jenkins",
+      "leadName": "Sarah Jenkins",
+      "company": "Enterprise Tech",
+      "email": "sarah.j@enterprise-tech.io",
+      "date": "2026-07-01",
+      "time": "10:00 AM",
+      "duration": "30 mins",
+      "status": "Confirmed",
+      "link": "https://zoom.us/j/example",
+      "type": "Zoom"
+    }
+  },
+  "follow_up_status": {
+    "event": "follow_up_status",
+    "workflow_id": "wf-your-workflow-id",
+    "lead_id": "ld-7",
+    "follow_up_sent": 3,
+    "follow_up_status": "sent",
+    "status": "Follow-up"
+  },
+  "workflow_complete": {
+    "event": "workflow_complete",
+    "workflow_id": "wf-your-workflow-id"
+  },
+  "lead_inbound": {
+    "event": "lead_inbound",
+    "workflow_id": "wf-your-workflow-id",
+    "lead": {
+      "id": "ld-n8n-new",
+      "name": "Gabriella Vance",
+      "company": "Hyperia Sales",
+      "email": "gaby.v@hyperia-sales.com",
+      "leadScore": 89,
+      "interestLevel": "High",
+      "status": "Interested"
+    }
+  },
+  "google_sheets_sync": {
+    "event": "google_sheets_sync",
+    "workflow_id": "wf-your-workflow-id",
+    "row": {
+      "name": "Sarah Jenkins",
+      "email": "sarah.j@enterprise-tech.io",
+      "company": "Enterprise Tech",
+      "lead_score": 91,
+      "intent": "Positive Inquiry",
+      "confidence": 94,
+      "subject": "Enterprise pricing inquiry",
+      "snippet": "Interested in 45 seats for our sales team"
+    }
+  },
+  "production_chain_workflow1": {
+    "lead_name": "Sarah Jenkins",
+    "email": "sarah.j@enterprise-tech.io",
+    "company": "Enterprise Tech",
+    "subject": "Enterprise pricing inquiry",
+    "snippet": "Follow-up sent after qualification",
+    "lead_score": 91,
+    "intent": "Positive Inquiry",
+    "confidence": 94,
+    "status": "Follow-up",
+    "follow_up_sent": true,
+    "workflow": "Workflow 1"
+  }
+}
